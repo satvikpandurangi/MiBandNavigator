@@ -1,5 +1,7 @@
 package com.satvik.mibandnavigator
 
+import java.text.Normalizer
+
 // 1. We define a strict set of allowed directions
 enum class NavDirection {
     LEFT, RIGHT, STRAIGHT, SLIGHT_LEFT, SLIGHT_RIGHT, UTURN, ROUNDABOUT, UNKNOWN
@@ -23,11 +25,14 @@ class NavigationParser {
         val supplementalText = textLines.orEmpty().joinToString(" ").lowercase()
 
         // Scan for keywords to determine the arrow direction
-        val primaryDirection = detectDirection(primaryText)
+        val primaryDirection = detectVietnameseDirection(title)
+            ?: detectVietnameseDirection(text)
+            ?: detectDirection(primaryText)
         val dir = if (primaryDirection != NavDirection.UNKNOWN) {
             primaryDirection
         } else {
-            detectDirection(supplementalText)
+            textLines?.firstNotNullOfOrNull(::detectVietnameseDirection)
+                ?: detectDirection(supplementalText)
         }
 
         // Clean up the road name to save screen space on the Mi Band
@@ -72,4 +77,35 @@ class NavigationParser {
         else -> NavDirection.UNKNOWN
     }
 
+    private fun detectVietnameseDirection(text: String): NavDirection? {
+        val normalized = whitespace.replace(
+            Normalizer.normalize(text, Normalizer.Form.NFC).lowercase().trim(),
+            " "
+        )
+        return vietnameseManeuvers.firstOrNull { (pattern, _) ->
+            pattern.containsMatchIn(normalized)
+        }?.second
+    }
+
+    private companion object {
+        val whitespace = Regex("""[\s\p{Zs}]+""")
+        val instructionPrefix = """^(?:(?:sau|trong) \d+(?:[.,]\d+)? ?(?:km|m)[,:]? )?(?:chuẩn bị |hãy )?"""
+        val roundabout = "(?:vòng xuyến|bùng binh|vòng xoay)"
+        val side = "(?:(?:sang|về|phía|bên) )*"
+        val slight = "(?:rẽ nhẹ|(?:đi )?chếch(?: nhẹ)?|giữ(?: làn(?: đường)?)?|đi về|đi bên)"
+        val turn = "(?:rẽ|quẹo|ngoặt)(?: gấp)?"
+
+        val vietnameseManeuvers = listOf(
+            "quay đầu(?: xe)?" to NavDirection.UTURN,
+            "(?:(?:đi vào|đi qua|vào|qua|ra khỏi|tại|ở) )?$roundabout" to NavDirection.ROUNDABOUT,
+            "(?:đi theo|chọn) lối ra.*\\b(?:tại|ở) $roundabout" to NavDirection.ROUNDABOUT,
+            "$slight ${side}trái" to NavDirection.SLIGHT_LEFT,
+            "$slight ${side}phải" to NavDirection.SLIGHT_RIGHT,
+            "$turn ${side}trái" to NavDirection.LEFT,
+            "$turn ${side}phải" to NavDirection.RIGHT,
+            "đi (?:thẳng|tiếp|theo|về)|hướng về|tiếp tục|nhập làn" to NavDirection.STRAIGHT
+        ).map { (phrase, direction) ->
+            Regex("""$instructionPrefix(?:$phrase)(?![\p{L}\p{N}])""") to direction
+        }
+    }
 }

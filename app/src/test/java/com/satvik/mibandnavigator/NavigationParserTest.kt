@@ -46,4 +46,45 @@ class NavigationParserTest {
 
         assertEquals(NavDirection.RIGHT, result.direction)
     }
+    @Test
+    fun recognizesVietnameseDirectionsInMapsNotifications() {
+        val cases = mapOf(
+            "Chuẩn bị rẽ trái" to NavDirection.LEFT,
+            "Rẽ gấp sang phải vào đường A" to NavDirection.RIGHT,
+            "Chếch về bên trái" to NavDirection.SLIGHT_LEFT,
+            "Giữ làn đường bên phải" to NavDirection.SLIGHT_RIGHT,
+            "Đi về phía đông bắc" to NavDirection.STRAIGHT,
+            "Đi theo hướng đông bắc" to NavDirection.STRAIGHT,
+            "Quay đầu xe" to NavDirection.UTURN,
+            "Tại vòng xuyến, đi theo lối ra thứ hai" to NavDirection.ROUNDABOUT,
+            "Đi theo lối ra thứ hai tại vòng xoay" to NavDirection.ROUNDABOUT
+        )
+
+        cases.forEach { (instruction, expected) ->
+            val result = parser.parseMapsData("150 m", instruction, "", null)
+            assertEquals(instruction, expected, result.direction)
+        }
+    }
+
+    @Test
+    fun recognizesVietnameseInTitlesAndExpandedNotifications() {
+        val fromTitle = parser.parseMapsData("Rẽ phải", "Đường A", "", null)
+        val instruction = java.text.Normalizer.normalize(
+            "Sau 300 m, rẽ nhẹ sang trái",
+            java.text.Normalizer.Form.NFD
+        )
+        val fromExpanded = parser.parseMapsData("150 m", "", "", arrayOf(instruction))
+
+        assertEquals(NavDirection.RIGHT, fromTitle.direction)
+        assertEquals(NavDirection.SLIGHT_LEFT, fromExpanded.direction)
+    }
+
+    @Test
+    fun doesNotUseVietnameseDirectionWordsInsideStreetNames() {
+        val result = parser.parseMapsData("Đi thẳng", "Đường Vòng Xoay", "", null)
+        val unrelated = parser.parseMapsData("150 m", "Đường Phải Lòng", "", null)
+
+        assertEquals(NavDirection.STRAIGHT, result.direction)
+        assertEquals(NavDirection.UNKNOWN, unrelated.direction)
+    }
 }
